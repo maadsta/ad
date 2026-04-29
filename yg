@@ -1,0 +1,293 @@
+-- V9 SPAWNER - Adopt Me Pet Spawner (With Mega/Fly/Ride Toggles)
+
+print("=== V9 SPAWNER Loaded ===")
+
+local Players = game:GetService('Players')
+local ReplicatedStorage = game:GetService('ReplicatedStorage')
+local UserInputService = game:GetService('UserInputService')
+local TweenService = game:GetService('TweenService')
+local HttpService = game:GetService('HttpService')
+
+pcall(function()
+    setthreadidentity(2)
+end)
+
+local LocalPlayer = Players.LocalPlayer
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local Fsys = require(ReplicatedStorage:WaitForChild("Fsys"))
+local LoadModule = Fsys.load
+
+local ClientData = LoadModule("ClientData")
+local InventoryDB = LoadModule("InventoryDB")
+local KindDB = LoadModule("KindDB")
+
+-- ==================== SPAWNER FUNCTIONS ====================
+
+local function CreateInventoryItem(itemId, category, properties)
+    local uniqueId = HttpService:GenerateGUID(false)
+    local itemKindData = KindDB[itemId]
+    if not itemKindData then return nil end
+
+    properties = properties or {}
+
+    local itemData = {
+        unique = uniqueId,
+        category = category,
+        id = itemId,
+        kind = itemKindData.kind,
+        newness_order = math.random(100000, 900000),
+        properties = properties,
+        _source = "v9_spawner"
+    }
+
+    local inventory = ClientData.get("inventory")
+    if inventory and inventory[category] then
+        inventory[category][uniqueId] = itemData
+    end
+
+    task.defer(function()
+        if UIManager and UIManager.apps and UIManager.apps.BackpackApp then
+            UIManager.apps.BackpackApp:refresh_rendered_items()
+        end
+    end)
+
+    return itemData
+end
+
+local function FindPetId(petName)
+    for id, info in pairs(InventoryDB.pets) do
+        if info.name and info.name:lower() == petName:lower() then
+            return id
+        end
+    end
+    return nil
+end
+
+-- ==================== SMALL PURPLE GUI WITH TOGGLES ====================
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "v9Spawner"
+screenGui.ResetOnSpawn = false
+screenGui.Enabled = true
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 245, 0, 420)   -- slightly taller for toggles
+mainFrame.Position = UDim2.new(0, 20, 0.15, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(35, 20, 55)  -- purple
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 14)
+mainCorner.Parent = mainFrame
+
+local uiStroke = Instance.new("UIStroke")
+uiStroke.Thickness = 3
+uiStroke.Color = Color3.fromRGB(200, 80, 255)
+uiStroke.Parent = mainFrame
+
+-- Title Bar
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 46)
+titleBar.BackgroundColor3 = Color3.fromRGB(50, 25, 75)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = mainFrame
+
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 14)
+titleCorner.Parent = titleBar
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 46)
+title.BackgroundTransparency = 1
+title.Text = "V9 SPAWNER"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+title.TextColor3 = Color3.fromRGB(220, 100, 255)
+title.Parent = titleBar
+
+-- Minimize Button
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Size = UDim2.new(0, 28, 0, 28)
+minimizeBtn.Position = UDim2.new(1, -36, 0, 9)
+minimizeBtn.BackgroundTransparency = 1
+minimizeBtn.Text = "−"
+minimizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.TextSize = 24
+minimizeBtn.Parent = titleBar
+
+local minimized = false
+local originalSize = mainFrame.Size
+local contentFrame = Instance.new("Frame")
+contentFrame.Size = UDim2.new(1, 0, 1, -46)
+contentFrame.Position = UDim2.new(0, 0, 0, 46)
+contentFrame.BackgroundTransparency = 1
+contentFrame.Visible = true
+contentFrame.Parent = mainFrame
+
+minimizeBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    if minimized then
+        mainFrame.Size = UDim2.new(0, 245, 0, 54)
+        contentFrame.Visible = false
+        minimizeBtn.Text = "+"
+    else
+        mainFrame.Size = originalSize
+        contentFrame.Visible = true
+        minimizeBtn.Text = "−"
+    end
+end)
+
+-- Close Button
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 28, 0, 28)
+closeBtn.Position = UDim2.new(1, -70, 0, 9)
+closeBtn.BackgroundTransparency = 1
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 20
+closeBtn.Parent = titleBar
+
+closeBtn.MouseButton1Click:Connect(function()
+    screenGui:Destroy()
+end)
+
+-- Drag
+local dragging = false
+local dragStart, startPos
+
+titleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+-- ==================== SPAWNER CONTENT WITH TOGGLES ====================
+
+local nameInput = Instance.new("TextBox")
+nameInput.Size = UDim2.new(1, -20, 0, 36)
+nameInput.Position = UDim2.new(0, 10, 0, 15)
+nameInput.PlaceholderText = "Enter pet name..."
+nameInput.Text = ""
+nameInput.BackgroundColor3 = Color3.fromRGB(50, 30, 70)
+nameInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+nameInput.Font = Enum.Font.Gotham
+nameInput.TextSize = 14
+nameInput.Parent = contentFrame
+Instance.new("UICorner", nameInput).CornerRadius = UDim.new(0, 10)
+
+-- Live color check
+nameInput:GetPropertyChangedSignal("Text"):Connect(function()
+    local text = nameInput.Text
+    if text == "" then
+        nameInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+        return
+    end
+    local exists = FindPetId(text) ~= nil
+    nameInput.TextColor3 = exists and Color3.fromRGB(100, 255, 140) or Color3.fromRGB(255, 100, 100)
+end)
+
+-- Toggle Buttons
+local toggleFrame = Instance.new("Frame")
+toggleFrame.Size = UDim2.new(1, -20, 0, 110)
+toggleFrame.Position = UDim2.new(0, 10, 0, 65)
+toggleFrame.BackgroundTransparency = 1
+toggleFrame.Parent = contentFrame
+
+local toggles = {
+    {key = "M", text = "Mega Neon", color = Color3.fromRGB(180, 60, 255)},
+    {key = "F", text = "Fly",        color = Color3.fromRGB(0, 200, 255)},
+    {key = "R", text = "Ride",       color = Color3.fromRGB(0, 255, 120)}
+}
+
+local flagState = { M = false, F = false, R = false }
+
+for i, t in ipairs(toggles) do
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.9, 0, 0, 32)
+    btn.Position = UDim2.new(0.05, 0, (i-1)*0.35, 0)
+    btn.BackgroundColor3 = Color3.fromRGB(50, 30, 70)
+    btn.Text = t.text
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 14
+    btn.TextColor3 = t.color
+    btn.Parent = toggleFrame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+    btn.MouseButton1Click:Connect(function()
+        flagState[t.key] = not flagState[t.key]
+        if flagState[t.key] then
+            btn.BackgroundColor3 = t.color
+        else
+            btn.BackgroundColor3 = Color3.fromRGB(50, 30, 70)
+        end
+    end)
+end
+
+-- Spawn Button
+local spawnBtn = Instance.new("TextButton")
+spawnBtn.Size = UDim2.new(1, -20, 0, 42)
+spawnBtn.Position = UDim2.new(0, 10, 0, 195)
+spawnBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 255)
+spawnBtn.Text = "✨ SPAWN PET"
+spawnBtn.Font = Enum.Font.GothamBold
+spawnBtn.TextSize = 15
+spawnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+spawnBtn.Parent = contentFrame
+Instance.new("UICorner", spawnBtn).CornerRadius = UDim.new(0, 10)
+
+spawnBtn.MouseButton1Click:Connect(function()
+    local petName = nameInput.Text
+    if petName == "" then return end
+
+    local petId = FindPetId(petName)
+    if not petId then return end
+
+    local options = {
+        mega_neon = flagState.M,
+        neon = false,
+        flyable = flagState.F,
+        rideable = flagState.R,
+        age = 1,
+        rp_name = "V9 Pet"
+    }
+
+    local item = CreateInventoryItem(petId, "pets", options)
+    if item then
+        spawnBtn.Text = "✓ SPAWNED!"
+        task.wait(0.6)
+        spawnBtn.Text = "✨ SPAWN PET"
+    end
+end)
+
+-- Force visible
+task.wait(0.6)
+screenGui.Enabled = true
+
+game.StarterGui:SetCore("SendNotification", {
+    Title = "V9 SPAWNER",
+    Text = "Hold title bar to drag • Click − to minimize",
+    Duration = 8
+})
+
+print("V9 Spawner ready with Mega/Fly/Ride toggles!")
